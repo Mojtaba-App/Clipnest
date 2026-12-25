@@ -1,0 +1,20 @@
+ClipNest Terms of Use
+
+Please read these terms before installing. By continuing, you accept them.
+
+1. Purpose
+ClipNest is a desktop clipboard history manager. Text, images, and copied file paths are stored on this device.
+
+2. Data and privacy
+History is stored locally. The application does not require an account or network access. Clipboard contents may include personal or confidential information. You are responsible for keeping and clearing that data. Private Mode is provided to pause capture.
+
+3. Access
+The application may use desktop settings for the tray icon, shortcuts, and optional start-at-login. ClipNest stores copied file paths only; it does not open or run those files.
+
+4. Disclaimer
+The software is provided as is. To the extent permitted by law, the authors are not liable for data loss, disclosure of clipboard contents, or damages arising from use or inability to use the application.
+
+5. Uninstall
+Uninstalling ClipNest removes the application files. Clipboard history in the user data folder may remain unless you delete it yourself.
+
+If you do not accept these terms, stop the installation.

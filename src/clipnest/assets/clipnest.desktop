@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ClipNest
+Comment=Local clipboard history
+Exec=clipnest
+Icon=clipnest
+Terminal=false
+Categories=Utility;
+StartupNotify=false

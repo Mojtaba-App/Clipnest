@@ -1,0 +1,20 @@
+---
+description: Rebuild ClipNest installers after every project change
+alwaysApply: true
+---
+
+# Rebuild installers after every change
+
+After any change to ClipNest source, assets, tests that affect packaging, or packaging files, rebuild all installer outputs on this machine:
+
+```bash
+.venv/bin/python packaging/build.py all
+```
+
+Keep these folders current:
+
+- `packaging/linux-deb/dist/`
+- `packaging/linux-appimage/dist/`
+- `packaging/windows/dist/`
+
+On Linux, `build.py all` rebuilds the `.deb` and AppImage and refreshes the Windows installer sources. The Windows `.exe` is produced only on Windows with `packaging\windows\build.ps1`.

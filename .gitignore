@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+packaging/.build/
+packaging/linux-deb/dist/*.deb
+packaging/linux-appimage/dist/*.AppImage
+packaging/windows/dist/*.exe
+packaging/windows/assets/*.ico
+

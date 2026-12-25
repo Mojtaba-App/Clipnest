@@ -1,0 +1,8 @@
+ClipNest keeps a local history of text, images, and copied file paths on this computer.
+
+Before continuing:
+- Read the terms on the next page.
+- Install only if you accept them.
+- You can choose a folder, a desktop shortcut, and optional start at sign-in.
+
+Clipboard contents can be sensitive. Private Mode is available after installation.
