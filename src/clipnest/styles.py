@@ -64,6 +64,22 @@ QPushButton#autostartButton:checked {
     border-color: #40385f;
     color: #ded8ff;
 }
+QWidget#languageBar { background: transparent; border: none; }
+QPushButton#flagButton {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    padding: 0px;
+    min-width: 26px;
+    max-width: 26px;
+    min-height: 20px;
+    max-height: 20px;
+}
+QPushButton#flagButton:hover { background: #1d202a; border-color: #3b3e50; }
+QPushButton#flagButton:checked {
+    background: #28253b;
+    border-color: #7668db;
+}
 QPushButton#privacyButton {
     text-align: right;
     background: #1c2028;
@@ -230,6 +246,8 @@ QPushButton#navButton:checked { background: #f0edff; border-color: #ded9fb; colo
 QPushButton#themeButton, QPushButton#autostartButton { color: #53596c; }
 QPushButton#themeButton:hover, QPushButton#autostartButton:hover { background: #f1f2f7; }
 QPushButton#autostartButton:checked { background: #f0edff; border-color: #ded9fb; color: #574a9d; }
+QPushButton#flagButton:hover { background: #f1f2f7; border-color: #c9cdd9; }
+QPushButton#flagButton:checked { background: #f0edff; border-color: #7668db; }
 QPushButton#privacyButton { background: #f4f5f8; border-color: #dfe2eb; }
 QPushButton#privacyButton:checked { background: #fff4e8; border-color: #f0d8bc; color: #8c5a21; }
 QPushButton#filterButton { color: #73788a; }
@@ -270,8 +288,37 @@ QScrollBar::handle:vertical { background: #c9cdd8; }
 QScrollBar::handle:vertical:hover { background: #a7adbc; }
 """
 
+LTR_OVERRIDES = """
+QFrame#sidebar {
+    border-left: none;
+    border-right: 1px solid #252733;
+}
+QFrame#sidebar QLabel { text-align: left; }
+QFrame#sidebar QPushButton { text-align: left; }
+QPushButton#navButton { text-align: left; }
+QPushButton#themeButton, QPushButton#autostartButton { text-align: left; }
+QPushButton#privacyButton { text-align: left; }
+QLabel#pageTitle, QLabel#clipPreview, QLabel#statusText, QLabel#resultsTitle {
+    qproperty-alignment: "AlignLeft | AlignVCenter";
+}
+QLineEdit { qproperty-alignment: "AlignLeft | AlignVCenter"; }
+QMenu::item {
+    padding: 8px 12px 8px 28px;
+}
+QMenu::icon { padding-left: 4px; padding-right: 8px; }
+"""
 
-def stylesheet_for(theme: str) -> str:
+LTR_LIGHT_OVERRIDES = """
+QFrame#sidebar { border-right: 1px solid #e4e6ee; }
+"""
+
+
+def stylesheet_for(theme: str, language: str = "fa") -> str:
+    css = DARK_STYLESHEET
     if theme == "light":
-        return DARK_STYLESHEET + LIGHT_THEME_OVERRIDES
-    return DARK_STYLESHEET
+        css += LIGHT_THEME_OVERRIDES
+    if language == "en":
+        css += LTR_OVERRIDES
+        if theme == "light":
+            css += LTR_LIGHT_OVERRIDES
+    return css

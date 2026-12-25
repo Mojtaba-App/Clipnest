@@ -2,7 +2,7 @@
 
 ClipNest is a local-first desktop clipboard manager. It keeps a searchable history of copied text, images, and file paths on this computer. No account or network connection is required.
 
-The interface is Persian and right-to-left, uses the Vazirmatn font, and supports dark and light themes.
+The interface is bilingual: Persian is right-to-left and English is left-to-right. Flag buttons at the top of the sidebar switch the language. The app uses the Vazirmatn font and supports dark and light themes.
 
 Current version: **0.1.0**
 
@@ -20,7 +20,8 @@ Persian documentation: [README.fa.md](README.fa.md)
 - Allows one running instance. Opening ClipNest again brings the existing window forward.
 - Registers `Ctrl+Shift+V` as a global shortcut when the desktop allows it.
 - Can start automatically when you sign in.
-- Remembers the selected theme.
+- Remembers the selected theme and language.
+- Switches between Persian and English with the Iran and England flags in the sidebar.
 - Adds a desktop launcher with the ClipNest icon.
 - Shows a tray menu when the desktop provides a tray.
 - Asks for confirmation before deleting a clip.

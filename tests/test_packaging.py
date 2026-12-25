@@ -16,6 +16,7 @@ class PackagingLayoutTests(unittest.TestCase):
         ):
             with self.subTest(path=relative):
                 self.assertTrue((ROOT / relative).is_file())
+        self.assertTrue((ROOT / "src" / "clipnest" / "i18n.py").is_file())
 
     def test_each_platform_has_its_own_folder(self) -> None:
         for folder in ("linux-deb", "linux-appimage", "windows"):

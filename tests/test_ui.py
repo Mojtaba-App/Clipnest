@@ -8,12 +8,14 @@ from typing import ClassVar
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QMimeData, Qt, QUrl
+from PySide6.QtCore import QMimeData, QRect, QSettings, Qt, QUrl
 from PySide6.QtGui import QColor, QImage
 from unittest.mock import patch
 
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
+from clipnest.i18n import set_language
+from clipnest.paths import APP_NAME
 from clipnest.widgets import AppMessageDialog
 
 from clipnest.app import MainWindow, encode_png
@@ -36,6 +38,8 @@ class ClipboardUiTests(unittest.TestCase):
         self.store = ClipboardStore(Path(self.temp_dir.name) / "history.sqlite3")
         self.app.clipboard().clear()
         self.app.processEvents()
+        set_language("fa")
+        QSettings(APP_NAME, APP_NAME).setValue("language", "fa")
         self.window = MainWindow(self.store)
         self.window.private_mode = False
         self.window.privacy_button.blockSignals(True)
@@ -47,6 +51,8 @@ class ClipboardUiTests(unittest.TestCase):
         self.window.list_refresh_timer.stop()
         self.window.clipboard.changed.disconnect(self.window._on_clipboard_changed)
         self.window.clipboard.clear()
+        self.window.settings.setValue("language", "fa")
+        set_language("fa")
         self.app.processEvents()
         self.window.deleteLater()
         self.app.processEvents()
@@ -268,6 +274,87 @@ class ClipboardUiTests(unittest.TestCase):
 
         self.assertNotEqual(self.window.theme, original)
         self.assertEqual(self.window.settings.value("theme", type=str), self.window.theme)
+
+    def test_default_interface_is_persian_and_right_to_left(self) -> None:
+        self.assertEqual(self.window.language, "fa")
+        self.assertEqual(self.window.layoutDirection(), Qt.LayoutDirection.RightToLeft)
+        self.assertEqual(self.window.page_title.text(), "تاریخچهٔ کلیپ‌بورد")
+        self.assertTrue(self.window.flag_fa_button.isChecked())
+        self.assertFalse(self.window.flag_en_button.isChecked())
+        self.assertFalse(self.window.flag_fa_button.icon().isNull())
+        self.assertFalse(self.window.flag_en_button.icon().isNull())
+        self.assertEqual(self.window.search_input.layoutDirection(), Qt.LayoutDirection.RightToLeft)
+        self._assert_flags_are_compact_centered_and_clear_of_brand()
+
+    def test_england_flag_switches_interface_to_english_ltr(self) -> None:
+        self.store.add_text("language clip")
+        self.window.refresh()
+        self.window.flag_en_button.click()
+        self.app.processEvents()
+
+        self.assertEqual(self.window.language, "en")
+        self.assertEqual(self.window.settings.value("language", type=str), "en")
+        self.assertEqual(self.window.layoutDirection(), Qt.LayoutDirection.LeftToRight)
+        self.assertEqual(self.window.page_title.text(), "Clipboard history")
+        self.assertEqual(self.window.clear_button.text(), "Clear history")
+        self.assertEqual(self.window.search_input.placeholderText(), "Search text and file paths…")
+        self.assertEqual(self.window.search_input.layoutDirection(), Qt.LayoutDirection.LeftToRight)
+        self.assertTrue(self.window.flag_en_button.isChecked())
+        self.assertIn("All items", self.window.all_button.text())
+        card = next(iter(self.window.cards.values()))
+        copy_buttons = [
+            button
+            for button in card.findChildren(QPushButton)
+            if button.objectName() == "primaryButton"
+        ]
+        self.assertEqual(copy_buttons[0].text(), "Copy")
+        if self.window.tray_icon is not None:
+            menu = self.window.tray_icon.contextMenu()
+            self.assertIsNotNone(menu)
+            if menu is None:
+                self.fail("tray menu should exist after switching language")
+            self.assertEqual(menu.layoutDirection(), Qt.LayoutDirection.LeftToRight)
+            labels = [action.text() for action in menu.actions() if action.text()]
+            self.assertEqual(labels, ["Show ClipNest", "Private Mode", "Quit"])
+
+        self.window.flag_fa_button.click()
+        self.app.processEvents()
+        self.assertEqual(self.window.language, "fa")
+        self.assertEqual(self.window.layoutDirection(), Qt.LayoutDirection.RightToLeft)
+        self.assertEqual(self.window.page_title.text(), "تاریخچهٔ کلیپ‌بورد")
+        self.assertTrue(self.window.flag_fa_button.isChecked())
+        self._assert_flags_are_compact_centered_and_clear_of_brand()
+
+    def _widget_rect_in(self, widget, ancestor) -> QRect:
+        top_left = widget.mapTo(ancestor, widget.rect().topLeft())
+        return QRect(top_left, widget.size())
+
+    def _assert_flags_are_compact_centered_and_clear_of_brand(self) -> None:
+        self.window.show()
+        self.app.processEvents()
+        self.app.processEvents()
+        sidebar = self.window.sidebar
+        flags = (self.window.flag_fa_button, self.window.flag_en_button)
+        flag_rects = [self._widget_rect_in(button, sidebar) for button in flags]
+        for button, flag_rect in zip(flags, flag_rects, strict=True):
+            self.assertEqual(button.width(), 26)
+            self.assertEqual(button.height(), 20)
+            self.assertGreaterEqual(flag_rect.top(), 8)
+
+        pair_left = min(rect.left() for rect in flag_rects)
+        pair_right = max(rect.right() for rect in flag_rects)
+        pair_center = (pair_left + pair_right) / 2
+        self.assertAlmostEqual(pair_center, sidebar.rect().center().x(), delta=8)
+
+        brand_rects = [
+            self._widget_rect_in(self.window.brand_logo, sidebar),
+            self._widget_rect_in(self.window.brand_name, sidebar),
+            self._widget_rect_in(self.window.brand_tagline, sidebar),
+        ]
+        for flag_rect in flag_rects:
+            for brand_rect in brand_rects:
+                self.assertFalse(flag_rect.intersects(brand_rect))
+                self.assertLess(flag_rect.bottom(), brand_rect.top())
 
 
 if __name__ == "__main__":

@@ -15,10 +15,18 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from clipnest.i18n import (
+    content_is_rtl,
+    format_number,
+    is_rtl,
+    layout_direction,
+    leading_alignment,
+    t,
+)
 from clipnest.paths import APP_NAME
 from clipnest.storage import Clip, decode_file_paths
 
-KIND_LABELS = {"text": "متن", "image": "تصویر", "files": "فایل"}
+_DEFAULT_CANCEL = object()
 
 
 class ClipCard(QFrame):
@@ -44,6 +52,7 @@ class ClipCard(QFrame):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        self.setLayoutDirection(layout_direction())
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(15, 13, 15, 13)
@@ -51,7 +60,7 @@ class ClipCard(QFrame):
 
         header = QHBoxLayout()
         header.setSpacing(8)
-        type_badge = QLabel(KIND_LABELS.get(clip.kind, clip.kind))
+        type_badge = QLabel(t(f"kind_{clip.kind}") if clip.kind in {"text", "image", "files"} else clip.kind)
         type_badge.setObjectName("typeBadge")
         header.addWidget(type_badge)
 
@@ -64,21 +73,21 @@ class ClipCard(QFrame):
 
         self.pin_button = QPushButton("★" if clip.pinned else "☆")
         self.pin_button.setObjectName("iconButton")
-        self.pin_button.setToolTip("برداشتن از نشان‌شده‌ها" if clip.pinned else "سنجاق‌کردن")
+        self.pin_button.setToolTip(t("unpin") if clip.pinned else t("pin"))
         self.pin_button.setAccessibleName(self.pin_button.toolTip())
         self.pin_button.clicked.connect(lambda: self.pinRequested.emit(clip_id))
         header.addWidget(self.pin_button)
 
         delete_button = QPushButton("×")
         delete_button.setObjectName("deleteButton")
-        delete_button.setToolTip("حذف این مورد")
-        delete_button.setAccessibleName("حذف این مورد")
+        delete_button.setToolTip(t("delete_item"))
+        delete_button.setAccessibleName(t("delete_item"))
         delete_button.clicked.connect(lambda: self.deleteRequested.emit(clip_id))
         header.addWidget(delete_button)
 
-        copy_button = QPushButton("کپی")
+        copy_button = QPushButton(t("copy"))
         copy_button.setObjectName("primaryButton")
-        copy_button.setToolTip("بازگرداندن به کلیپ‌بورد")
+        copy_button.setToolTip(t("copy_tip"))
         copy_button.clicked.connect(lambda: self.copyRequested.emit(clip_id))
         header.addWidget(copy_button)
         layout.addLayout(header)
@@ -87,23 +96,34 @@ class ClipCard(QFrame):
         preview.setObjectName("clipPreview")
         preview.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
         preview.setWordWrap(True)
-        preview.setAlignment(
-            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute | Qt.AlignmentFlag.AlignTop
-        )
-        preview.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        preview_text = ""
         if clip.kind == "image":
             self._set_image_preview(preview, clip)
         elif clip.kind == "files":
-            preview.setText(_files_preview(clip.content))
+            preview_text = _files_preview(clip.content)
+            preview.setText(preview_text)
             preview.setMaximumHeight(72)
         else:
-            text = clip.content.replace("\r\n", "\n").replace("\r", "\n").strip()
-            if not text:
-                text = "متن خالی"
-            elif len(text) > 280:
-                text = text[:280].rstrip() + "…"
-            preview.setText(text)
+            preview_text = clip.content.replace("\r\n", "\n").replace("\r", "\n").strip()
+            if not preview_text:
+                preview_text = t("empty_text_clip")
+            elif len(preview_text) > 280:
+                preview_text = preview_text[:280].rstrip() + "…"
+            preview.setText(preview_text)
             preview.setMaximumHeight(58)
+        rtl_preview = is_rtl() if clip.kind == "image" else content_is_rtl(preview_text)
+        preview.setLayoutDirection(
+            Qt.LayoutDirection.RightToLeft if rtl_preview else Qt.LayoutDirection.LeftToRight
+        )
+        preview.setAlignment(
+            (
+                Qt.AlignmentFlag.AlignRight
+                if rtl_preview
+                else Qt.AlignmentFlag.AlignLeft
+            )
+            | Qt.AlignmentFlag.AlignAbsolute
+            | Qt.AlignmentFlag.AlignTop
+        )
         layout.addWidget(preview)
 
     def set_active(self, active: bool) -> None:
@@ -136,9 +156,9 @@ class ClipCard(QFrame):
                     Qt.TransformationMode.SmoothTransformation,
                 )
                 preview.setPixmap(QPixmap.fromImage(thumbnail))
-                preview.setAccessibleName("پیش‌نمایش تصویر")
+                preview.setAccessibleName(t("image_preview"))
                 return
-        preview.setText("پیش‌نمایش تصویر در دسترس نیست")
+        preview.setText(t("image_preview_missing"))
 
 
 class AppMessageDialog(QDialog):
@@ -146,8 +166,8 @@ class AppMessageDialog(QDialog):
         self,
         message: str,
         *,
-        confirm_text: str = "تأیید",
-        cancel_text: str | None = "انصراف",
+        confirm_text: str | None = None,
+        cancel_text: str | None | object = _DEFAULT_CANCEL,
         danger: bool = False,
         parent: QWidget | None = None,
     ) -> None:
@@ -155,8 +175,12 @@ class AppMessageDialog(QDialog):
         self.setObjectName("appMessageDialog")
         self.setWindowTitle(APP_NAME)
         self.setModal(True)
-        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.setLayoutDirection(layout_direction())
         self.setMinimumWidth(380)
+        if confirm_text is None:
+            confirm_text = t("confirm")
+        if cancel_text is _DEFAULT_CANCEL:
+            cancel_text = t("cancel")
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(22, 18, 22, 18)
@@ -170,10 +194,8 @@ class AppMessageDialog(QDialog):
 
         body = QLabel(message)
         body.setWordWrap(True)
-        body.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        body.setAlignment(
-            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute | Qt.AlignmentFlag.AlignTop
-        )
+        body.setLayoutDirection(layout_direction())
+        body.setAlignment(leading_alignment() | Qt.AlignmentFlag.AlignTop)
         layout.addWidget(body)
 
         buttons = QHBoxLayout()
@@ -196,12 +218,12 @@ def ask_app_confirmation(
     parent: QWidget | None,
     message: str,
     *,
-    confirm_text: str = "حذف",
+    confirm_text: str | None = None,
 ) -> bool:
     dialog = AppMessageDialog(
         message,
-        confirm_text=confirm_text,
-        cancel_text="انصراف",
+        confirm_text=confirm_text or t("delete"),
+        cancel_text=t("cancel"),
         danger=True,
         parent=parent,
     )
@@ -211,7 +233,7 @@ def ask_app_confirmation(
 def show_app_message(parent: QWidget | None, message: str) -> None:
     dialog = AppMessageDialog(
         message,
-        confirm_text="باشه",
+        confirm_text=t("ok"),
         cancel_text=None,
         danger=False,
         parent=parent,
@@ -222,10 +244,10 @@ def show_app_message(parent: QWidget | None, message: str) -> None:
 def _files_preview(content: str) -> str:
     paths = decode_file_paths(content)
     if not paths:
-        return "فهرست فایل خالی است"
+        return t("files_empty")
     names = [path.rstrip("/\\").split("/")[-1].split("\\")[-1] or path for path in paths[:4]]
     preview = "\n".join(names)
     extra = len(paths) - len(names)
     if extra > 0:
-        preview += f"\nو {extra} مورد دیگر"
+        preview += f"\n{t('files_more', count=format_number(extra))}"
     return preview

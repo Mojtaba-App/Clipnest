@@ -3,9 +3,8 @@ from __future__ import annotations
 import hashlib
 import logging
 import time
-from pathlib import Path
 
-from PySide6.QtCore import QMimeData, QSettings, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QMimeData, QSettings, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QAction,
     QClipboard,
@@ -32,7 +31,15 @@ from PySide6.QtWidgets import (
 from clipnest.autostart import is_enabled as autostart_enabled
 from clipnest.autostart import set_enabled as set_autostart_enabled
 from clipnest.hotkey import HOTKEY_LABEL
-from clipnest.media import create_app_icon, encode_png, encode_thumbnail, menu_icon
+from clipnest.i18n import (
+    format_number,
+    layout_direction,
+    saved_language,
+    set_language,
+    t,
+    text_alignment,
+)
+from clipnest.media import create_app_icon, encode_png, encode_thumbnail, flag_icon, menu_icon
 from clipnest.paths import APP_NAME
 from clipnest.storage import Clip, ClipboardStore, decode_file_paths
 from clipnest.styles import stylesheet_for
@@ -44,7 +51,6 @@ MAX_IMAGE_PIXELS = 24_000_000
 MAX_FILE_ITEMS = 100
 PAGE_SIZE = 80
 OWNED_CLIPBOARD_SECONDS = 1.5
-SIDEBAR_RIGHT_ALIGNMENT = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute
 LOGGER = logging.getLogger(__name__)
 
 
@@ -60,6 +66,7 @@ class MainWindow(QMainWindow):
         self.theme: str = saved_theme if isinstance(saved_theme, str) else "dark"
         if self.theme not in ("dark", "light"):
             self.theme = "dark"
+        self.language = set_language(saved_language(self.settings))
         self.clipboard = QApplication.clipboard()
         self.private_mode: bool = bool(self.settings.value("privacy_mode", False, type=bool))
         self.filter_pinned = False
@@ -73,7 +80,7 @@ class MainWindow(QMainWindow):
         self._owned_until = 0.0
         self._tray_available = QSystemTrayIcon.isSystemTrayAvailable()
         self.setWindowTitle(APP_NAME)
-        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.setLayoutDirection(layout_direction())
         self.setWindowIcon(create_app_icon())
         self.setMinimumSize(780, 560)
         self.resize(1060, 720)
@@ -82,6 +89,9 @@ class MainWindow(QMainWindow):
         self._build_tray()
         self._connect_shortcuts()
         self.clipboard.changed.connect(self._on_clipboard_changed)
+        app = QApplication.instance()
+        if isinstance(app, QApplication):
+            app.setStyleSheet(stylesheet_for(self.theme, self.language))
         self.refresh()
 
     def _build_interface(self) -> None:
@@ -92,60 +102,76 @@ class MainWindow(QMainWindow):
 
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
-        sidebar.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.sidebar = sidebar
+        sidebar.setLayoutDirection(layout_direction())
         sidebar.setFixedWidth(238)
         side_layout = QVBoxLayout(sidebar)
-        side_layout.setContentsMargins(19, 25, 19, 19)
+        side_layout.setContentsMargins(19, 12, 19, 19)
         side_layout.setSpacing(12)
+
+        self.language_bar = QWidget()
+        self.language_bar.setObjectName("languageBar")
+        self.language_bar.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        language_row = QHBoxLayout(self.language_bar)
+        language_row.setContentsMargins(0, 0, 0, 0)
+        language_row.setSpacing(4)
+        self.language_group = QButtonGroup(self)
+        self.language_group.setExclusive(True)
+        self.flag_fa_button = self._make_flag_button("fa")
+        self.flag_en_button = self._make_flag_button("en")
+        language_row.addWidget(self.flag_fa_button)
+        language_row.addWidget(self.flag_en_button)
+        side_layout.addWidget(self.language_bar, alignment=Qt.AlignmentFlag.AlignHCenter)
+        side_layout.addSpacing(14)
 
         brand_row = QHBoxLayout()
         brand_row.setSpacing(10)
-        logo = QLabel()
-        logo.setObjectName("brandLogo")
-        logo.setAutoFillBackground(False)
-        logo.setPixmap(create_app_icon().pixmap(38, 38))
-        brand_row.addWidget(logo)
+        self.brand_logo = QLabel()
+        self.brand_logo.setObjectName("brandLogo")
+        self.brand_logo.setAutoFillBackground(False)
+        self.brand_logo.setPixmap(create_app_icon().pixmap(38, 38))
+        brand_row.addWidget(self.brand_logo)
         brand_text = QVBoxLayout()
         brand_text.setSpacing(0)
-        brand_name = QLabel(APP_NAME)
-        brand_name.setObjectName("brandName")
-        brand_name.setAutoFillBackground(False)
-        brand_name.setAlignment(SIDEBAR_RIGHT_ALIGNMENT | Qt.AlignmentFlag.AlignVCenter)
-        brand_text.addWidget(brand_name)
-        brand_tagline = QLabel("همیشه دمِ دست")
-        brand_tagline.setObjectName("brandTagline")
-        brand_tagline.setAutoFillBackground(False)
-        brand_tagline.setAlignment(SIDEBAR_RIGHT_ALIGNMENT | Qt.AlignmentFlag.AlignVCenter)
-        brand_tagline.setStyleSheet("font-size: 11px; background: transparent; border: none;")
-        brand_text.addWidget(brand_tagline)
+        self.brand_name = QLabel(APP_NAME)
+        self.brand_name.setObjectName("brandName")
+        self.brand_name.setAutoFillBackground(False)
+        self.brand_name.setAlignment(text_alignment())
+        brand_text.addWidget(self.brand_name)
+        self.brand_tagline = QLabel(t("brand_tagline"))
+        self.brand_tagline.setObjectName("brandTagline")
+        self.brand_tagline.setAutoFillBackground(False)
+        self.brand_tagline.setAlignment(text_alignment())
+        self.brand_tagline.setStyleSheet("font-size: 11px; background: transparent; border: none;")
+        brand_text.addWidget(self.brand_tagline)
         brand_row.addLayout(brand_text)
         brand_row.addStretch(1)
         side_layout.addLayout(brand_row)
         side_layout.addSpacing(25)
 
-        section = QLabel("کتابخانه")
-        section.setObjectName("sectionLabel")
-        section.setAlignment(SIDEBAR_RIGHT_ALIGNMENT | Qt.AlignmentFlag.AlignVCenter)
-        side_layout.addWidget(section)
+        self.library_heading = QLabel(t("section_library"))
+        self.library_heading.setObjectName("sectionLabel")
+        self.library_heading.setAlignment(text_alignment())
+        side_layout.addWidget(self.library_heading)
 
-        self.all_button = QPushButton("◷   همهٔ موارد")
+        self.all_button = QPushButton(t("nav_all"))
         self.all_button.setObjectName("navButton")
         self.all_button.setCheckable(True)
         self.all_button.setChecked(True)
         self.all_button.clicked.connect(lambda: self._set_scope(False))
         side_layout.addWidget(self.all_button)
 
-        self.pinned_button = QPushButton("★   نشان‌شده‌ها")
+        self.pinned_button = QPushButton(t("nav_pinned"))
         self.pinned_button.setObjectName("navButton")
         self.pinned_button.setCheckable(True)
         self.pinned_button.clicked.connect(lambda: self._set_scope(True))
         side_layout.addWidget(self.pinned_button)
         side_layout.addSpacing(13)
 
-        privacy_heading = QLabel("حریم خصوصی")
-        privacy_heading.setObjectName("sectionLabel")
-        privacy_heading.setAlignment(SIDEBAR_RIGHT_ALIGNMENT | Qt.AlignmentFlag.AlignVCenter)
-        side_layout.addWidget(privacy_heading)
+        self.privacy_heading = QLabel(t("section_privacy"))
+        self.privacy_heading.setObjectName("sectionLabel")
+        self.privacy_heading.setAlignment(text_alignment())
+        side_layout.addWidget(self.privacy_heading)
         self.privacy_button = QPushButton()
         self.privacy_button.setObjectName("privacyButton")
         self.privacy_button.setCheckable(True)
@@ -153,48 +179,39 @@ class MainWindow(QMainWindow):
         side_layout.addWidget(self.privacy_button)
         self.privacy_hint = QLabel()
         self.privacy_hint.setObjectName("muted")
-        self.privacy_hint.setAlignment(SIDEBAR_RIGHT_ALIGNMENT | Qt.AlignmentFlag.AlignTop)
+        self.privacy_hint.setAlignment(text_alignment() | Qt.AlignmentFlag.AlignTop)
         self.privacy_hint.setWordWrap(True)
         self.privacy_hint.setStyleSheet("font-size: 11px; padding: 0 3px;")
         side_layout.addWidget(self.privacy_hint)
         self._update_privacy_ui()
 
         side_layout.addSpacing(16)
-        shortcut_heading = QLabel("میان‌برها")
-        shortcut_heading.setObjectName("sectionLabel")
-        shortcut_heading.setAlignment(SIDEBAR_RIGHT_ALIGNMENT | Qt.AlignmentFlag.AlignVCenter)
-        side_layout.addWidget(shortcut_heading)
-        shortcut_lines = [
-            "Ctrl+F  جست‌وجو",
-            "Ctrl+Shift+P  حالت خصوصی",
-            "Delete  حذف مورد انتخابی",
-        ]
-        if self.hotkey_available:
-            shortcut_lines.append(f"{HOTKEY_LABEL}  نمایش پنجره")
-        else:
-            shortcut_lines.append("اجرای دوبارهٔ clipnest پنجره را نشان می‌دهد")
-        shortcut_note = QLabel("\n".join(shortcut_lines))
-        shortcut_note.setObjectName("muted")
-        shortcut_note.setAlignment(SIDEBAR_RIGHT_ALIGNMENT | Qt.AlignmentFlag.AlignTop)
-        shortcut_note.setWordWrap(True)
-        shortcut_note.setStyleSheet("font-size: 11px; line-height: 1.5; padding: 2px 3px;")
-        side_layout.addWidget(shortcut_note)
+        self.shortcut_heading = QLabel(t("section_shortcuts"))
+        self.shortcut_heading.setObjectName("sectionLabel")
+        self.shortcut_heading.setAlignment(text_alignment())
+        side_layout.addWidget(self.shortcut_heading)
+        self.shortcut_note = QLabel(self._shortcut_text())
+        self.shortcut_note.setObjectName("muted")
+        self.shortcut_note.setAlignment(text_alignment() | Qt.AlignmentFlag.AlignTop)
+        self.shortcut_note.setWordWrap(True)
+        self.shortcut_note.setStyleSheet("font-size: 11px; line-height: 1.5; padding: 2px 3px;")
+        side_layout.addWidget(self.shortcut_note)
 
         side_layout.addSpacing(12)
-        appearance_heading = QLabel("ظاهر")
-        appearance_heading.setObjectName("sectionLabel")
-        appearance_heading.setAlignment(SIDEBAR_RIGHT_ALIGNMENT | Qt.AlignmentFlag.AlignVCenter)
-        side_layout.addWidget(appearance_heading)
+        self.appearance_heading = QLabel(t("section_appearance"))
+        self.appearance_heading.setObjectName("sectionLabel")
+        self.appearance_heading.setAlignment(text_alignment())
+        side_layout.addWidget(self.appearance_heading)
         self.theme_button = QPushButton()
         self.theme_button.setObjectName("themeButton")
         self.theme_button.clicked.connect(self._toggle_theme)
         side_layout.addWidget(self.theme_button)
         self._update_theme_button()
 
-        startup_heading = QLabel("شروع")
-        startup_heading.setObjectName("sectionLabel")
-        startup_heading.setAlignment(SIDEBAR_RIGHT_ALIGNMENT | Qt.AlignmentFlag.AlignVCenter)
-        side_layout.addWidget(startup_heading)
+        self.startup_heading = QLabel(t("section_startup"))
+        self.startup_heading.setObjectName("sectionLabel")
+        self.startup_heading.setAlignment(text_alignment())
+        side_layout.addWidget(self.startup_heading)
         self.autostart_button = QPushButton()
         self.autostart_button.setObjectName("autostartButton")
         self.autostart_button.setCheckable(True)
@@ -204,14 +221,15 @@ class MainWindow(QMainWindow):
         self._update_autostart_button()
 
         side_layout.addStretch(1)
-        local_note = QLabel("●  ذخیره‌سازی محلی و خصوصی")
-        local_note.setObjectName("muted")
-        local_note.setAlignment(SIDEBAR_RIGHT_ALIGNMENT | Qt.AlignmentFlag.AlignVCenter)
-        local_note.setStyleSheet("font-size: 10px; padding: 4px 2px;")
-        side_layout.addWidget(local_note)
+        self.local_note = QLabel(t("local_storage"))
+        self.local_note.setObjectName("muted")
+        self.local_note.setAlignment(text_alignment())
+        self.local_note.setStyleSheet("font-size: 10px; padding: 4px 2px;")
+        side_layout.addWidget(self.local_note)
 
         content = QWidget()
-        content.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.content = content
+        content.setLayoutDirection(layout_direction())
         content_layout = QVBoxLayout(content)
         content_layout.setContentsMargins(30, 25, 30, 18)
         content_layout.setSpacing(16)
@@ -219,27 +237,27 @@ class MainWindow(QMainWindow):
         title_row = QHBoxLayout()
         title_column = QVBoxLayout()
         title_column.setSpacing(4)
-        title = QLabel("تاریخچهٔ کلیپ‌بورد")
-        title.setObjectName("pageTitle")
-        title.setAlignment(SIDEBAR_RIGHT_ALIGNMENT | Qt.AlignmentFlag.AlignVCenter)
-        subtitle = QLabel("متن‌ها، تصویرها و فایل‌هایی که کپی کرده‌ای، مرتب و قابل جست‌وجو")
-        subtitle.setObjectName("muted")
-        subtitle.setAlignment(SIDEBAR_RIGHT_ALIGNMENT | Qt.AlignmentFlag.AlignVCenter)
-        title_column.addWidget(title)
-        title_column.addWidget(subtitle)
+        self.page_title = QLabel(t("page_title"))
+        self.page_title.setObjectName("pageTitle")
+        self.page_title.setAlignment(text_alignment())
+        self.page_subtitle = QLabel(t("page_subtitle"))
+        self.page_subtitle.setObjectName("muted")
+        self.page_subtitle.setAlignment(text_alignment())
+        title_column.addWidget(self.page_title)
+        title_column.addWidget(self.page_subtitle)
         title_row.addLayout(title_column)
         title_row.addStretch(1)
-        self.clear_button = QPushButton("پاک‌کردن تاریخچه")
+        self.clear_button = QPushButton(t("clear_history"))
         self.clear_button.clicked.connect(self._confirm_clear)
         title_row.addWidget(self.clear_button, alignment=Qt.AlignmentFlag.AlignTop)
         content_layout.addLayout(title_row)
 
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("جست‌وجو در متن‌ها و مسیر فایل‌ها…")
+        self.search_input.setPlaceholderText(t("search_placeholder"))
         self.search_input.setClearButtonEnabled(True)
-        self.search_input.setAccessibleName("جست‌وجو در تاریخچه کلیپ‌بورد")
-        self.search_input.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute)
-        self.search_input.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.search_input.setAccessibleName(t("search_accessible"))
+        self.search_input.setAlignment(text_alignment())
+        self.search_input.setLayoutDirection(layout_direction())
         content_layout.addWidget(self.search_input)
 
         filter_row = QHBoxLayout()
@@ -248,10 +266,10 @@ class MainWindow(QMainWindow):
         self.filter_group.setExclusive(True)
         self.filter_buttons: dict[str | None, QPushButton] = {}
         filter_labels = (
-            (None, "همه"),
-            ("text", "متن‌ها"),
-            ("image", "تصویرها"),
-            ("files", "فایل‌ها"),
+            (None, t("filter_all")),
+            ("text", t("filter_text")),
+            ("image", t("filter_image")),
+            ("files", t("filter_files")),
         )
         for kind, label in filter_labels:
             button = QPushButton(label)
@@ -266,9 +284,9 @@ class MainWindow(QMainWindow):
             )
             filter_row.addWidget(button)
         filter_row.addStretch(1)
-        self.results_title = QLabel("موارد اخیر")
+        self.results_title = QLabel(t("results_recent"))
         self.results_title.setObjectName("resultsTitle")
-        self.results_title.setAlignment(SIDEBAR_RIGHT_ALIGNMENT | Qt.AlignmentFlag.AlignVCenter)
+        self.results_title.setAlignment(text_alignment())
         filter_row.addWidget(self.results_title)
         content_layout.addLayout(filter_row)
 
@@ -292,14 +310,14 @@ class MainWindow(QMainWindow):
         status_layout.setSpacing(6)
         self.status_icon = QLabel("●")
         self.status_icon.setObjectName("statusIcon")
-        self.status_label = QLabel("در انتظار کلیپ‌بورد…")
+        self.status_label = QLabel(t("status_waiting"))
         self.status_label.setObjectName("statusText")
-        self.status_label.setAlignment(SIDEBAR_RIGHT_ALIGNMENT | Qt.AlignmentFlag.AlignVCenter)
+        self.status_label.setAlignment(text_alignment())
         status_layout.addWidget(self.status_icon)
         status_layout.addWidget(self.status_label)
         self.count_label = QLabel()
         self.count_label.setObjectName("muted")
-        self.count_label.setAlignment(SIDEBAR_RIGHT_ALIGNMENT | Qt.AlignmentFlag.AlignVCenter)
+        self.count_label.setAlignment(text_alignment())
         footer.addWidget(self.status_chip)
         footer.addStretch(1)
         footer.addWidget(self.count_label)
@@ -320,6 +338,119 @@ class MainWindow(QMainWindow):
         self.list_refresh_timer.setInterval(60)
         self.list_refresh_timer.timeout.connect(self.refresh)
 
+    def _make_flag_button(self, language: str) -> QPushButton:
+        button = QPushButton()
+        button.setObjectName("flagButton")
+        button.setCheckable(True)
+        button.setChecked(self.language == language)
+        button.setIcon(flag_icon(language))
+        button.setIconSize(QSize(22, 15))
+        button.setFixedSize(26, 20)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setToolTip(t("flag_fa") if language == "fa" else t("flag_en"))
+        button.setAccessibleName(button.toolTip())
+        button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.language_group.addButton(button)
+        button.clicked.connect(lambda _checked=False, selected=language: self._set_language(selected))
+        return button
+
+    def _lock_flag_sizes(self) -> None:
+        if not hasattr(self, "flag_fa_button"):
+            return
+        for button in (self.flag_fa_button, self.flag_en_button):
+            button.setFixedSize(26, 20)
+
+    def _shortcut_text(self) -> str:
+        lines = [
+            t("shortcut_search"),
+            t("shortcut_privacy"),
+            t("shortcut_delete"),
+        ]
+        if self.hotkey_available:
+            lines.append(t("shortcut_show", hotkey=HOTKEY_LABEL))
+        else:
+            lines.append(t("shortcut_relaunch"))
+        return "\n".join(lines)
+
+    def _set_language(self, language: str) -> None:
+        if language == self.language:
+            self._sync_flag_buttons()
+            return
+        self.language = set_language(language, persist=True, settings=self.settings)
+        self._apply_language()
+        self._set_status(t("status_language"))
+
+    def _sync_flag_buttons(self) -> None:
+        if not hasattr(self, "flag_fa_button"):
+            return
+        self.flag_fa_button.blockSignals(True)
+        self.flag_en_button.blockSignals(True)
+        self.flag_fa_button.setChecked(self.language == "fa")
+        self.flag_en_button.setChecked(self.language == "en")
+        self.flag_fa_button.blockSignals(False)
+        self.flag_en_button.blockSignals(False)
+
+    def _apply_language(self) -> None:
+        direction = layout_direction()
+        alignment = text_alignment()
+        self.setLayoutDirection(direction)
+        self.sidebar.setLayoutDirection(direction)
+        self.content.setLayoutDirection(direction)
+        app = QApplication.instance()
+        if isinstance(app, QApplication):
+            app.setLayoutDirection(direction)
+            app.setStyleSheet(stylesheet_for(self.theme, self.language))
+
+        for label in (
+            self.brand_name,
+            self.brand_tagline,
+            self.library_heading,
+            self.privacy_heading,
+            self.shortcut_heading,
+            self.appearance_heading,
+            self.startup_heading,
+            self.local_note,
+            self.page_title,
+            self.page_subtitle,
+            self.results_title,
+            self.status_label,
+            self.count_label,
+        ):
+            label.setAlignment(alignment)
+        self.privacy_hint.setAlignment(alignment | Qt.AlignmentFlag.AlignTop)
+        self.shortcut_note.setAlignment(alignment | Qt.AlignmentFlag.AlignTop)
+
+        self.brand_tagline.setText(t("brand_tagline"))
+        self.library_heading.setText(t("section_library"))
+        self.privacy_heading.setText(t("section_privacy"))
+        self.shortcut_heading.setText(t("section_shortcuts"))
+        self.shortcut_note.setText(self._shortcut_text())
+        self.appearance_heading.setText(t("section_appearance"))
+        self.startup_heading.setText(t("section_startup"))
+        self.local_note.setText(t("local_storage"))
+        self.page_title.setText(t("page_title"))
+        self.page_subtitle.setText(t("page_subtitle"))
+        self.clear_button.setText(t("clear_history"))
+        self.search_input.setPlaceholderText(t("search_placeholder"))
+        self.search_input.setAccessibleName(t("search_accessible"))
+        self.search_input.setAlignment(alignment)
+        self.search_input.setLayoutDirection(direction)
+        self.filter_buttons[None].setText(t("filter_all"))
+        self.filter_buttons["text"].setText(t("filter_text"))
+        self.filter_buttons["image"].setText(t("filter_image"))
+        self.filter_buttons["files"].setText(t("filter_files"))
+        self.flag_fa_button.setToolTip(t("flag_fa"))
+        self.flag_fa_button.setAccessibleName(t("flag_fa"))
+        self.flag_en_button.setToolTip(t("flag_en"))
+        self.flag_en_button.setAccessibleName(t("flag_en"))
+        self._lock_flag_sizes()
+        self._sync_flag_buttons()
+        self._update_privacy_ui()
+        self._update_theme_button()
+        self._update_autostart_button()
+        self._rebuild_tray_menu()
+        self.refresh()
+
     def _build_tray(self) -> None:
         self.tray_icon: QSystemTrayIcon | None = None
         self.tray_private_action: QAction | None = None
@@ -328,16 +459,23 @@ class MainWindow(QMainWindow):
 
         tray_icon = QSystemTrayIcon(create_app_icon(), self)
         self.tray_icon = tray_icon
-        tray_icon.setToolTip("clipnest — تاریخچهٔ کلیپ‌بورد")
+        tray_icon.activated.connect(self._on_tray_activated)
+        self._rebuild_tray_menu()
+        tray_icon.show()
+
+    def _rebuild_tray_menu(self) -> None:
+        if self.tray_icon is None:
+            return
+        self.tray_icon.setToolTip(t("tray_tooltip"))
         menu = QMenu(self)
-        menu.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        menu.setLayoutDirection(layout_direction())
         menu.setMinimumWidth(220)
-        show_action = QAction(menu_icon("show"), "نمایش ClipNest", self)
+        show_action = QAction(menu_icon("show"), t("tray_show"), self)
         show_action.setIconVisibleInMenu(True)
         show_action.triggered.connect(self._show_window)
         menu.addAction(show_action)
 
-        private_action = QAction(menu_icon("privacy"), "حالت خصوصی", self)
+        private_action = QAction(menu_icon("privacy"), t("tray_privacy"), self)
         self.tray_private_action = private_action
         private_action.setCheckable(True)
         private_action.setChecked(self.private_mode)
@@ -346,13 +484,14 @@ class MainWindow(QMainWindow):
         menu.addAction(private_action)
         menu.addSeparator()
 
-        quit_action = QAction(menu_icon("quit"), "خروج", self)
+        quit_action = QAction(menu_icon("quit"), t("tray_quit"), self)
         quit_action.setIconVisibleInMenu(True)
         quit_action.triggered.connect(self._quit_application)
         menu.addAction(quit_action)
-        tray_icon.setContextMenu(menu)
-        tray_icon.activated.connect(self._on_tray_activated)
-        tray_icon.show()
+        previous = self.tray_icon.contextMenu()
+        self.tray_icon.setContextMenu(menu)
+        if previous is not None:
+            previous.deleteLater()
 
     def _connect_shortcuts(self) -> None:
         find_shortcut = QShortcut(QKeySequence(QKeySequence.StandardKey.Find), self)
@@ -374,8 +513,8 @@ class MainWindow(QMainWindow):
 
     def refresh(self) -> None:
         counts = self.store.counts()
-        self.all_button.setText(f"◷   همهٔ موارد     {counts['total']}")
-        self.pinned_button.setText(f"★   نشان‌شده‌ها     {counts['pinned']}")
+        self.all_button.setText(f"{t('nav_all')}     {format_number(counts['total'])}")
+        self.pinned_button.setText(f"{t('nav_pinned')}     {format_number(counts['pinned'])}")
 
         query = self.search_input.text().strip()
         clips = self.store.list_clips(
@@ -389,29 +528,29 @@ class MainWindow(QMainWindow):
         )
         has_more = len(clips) > self.display_limit
         clips = clips[: self.display_limit]
-        self.results_title.setText("موارد نشان‌شده" if self.filter_pinned else "موارد اخیر")
+        self.results_title.setText(t("results_pinned") if self.filter_pinned else t("results_recent"))
         self._clear_list_widgets()
         self.cards.clear()
 
         if not clips:
             if query:
-                empty_message = "جست‌وجویی نتیجه‌ای نداشت."
+                empty_message = t("empty_search")
             elif self.filter_pinned:
-                empty_message = "هنوز موردی را نشان‌دار نکرده‌ای."
+                empty_message = t("empty_pinned")
             elif self.filter_kind == "text":
-                empty_message = "هنوز متن کپی‌شده‌ای ثبت نشده است."
+                empty_message = t("empty_text")
             elif self.filter_kind == "image":
-                empty_message = "هنوز تصویری در تاریخچه ثبت نشده است."
+                empty_message = t("empty_image")
             elif self.filter_kind == "files":
-                empty_message = "هنوز فایلی در تاریخچه ثبت نشده است."
+                empty_message = t("empty_files")
             else:
-                empty_message = "هنوز موردی این‌جا نیست؛ چیزی کپی کن تا در تاریخچه‌ات ثبت شود."
+                empty_message = t("empty_all")
             empty = QLabel(empty_message)
             empty.setObjectName("emptyState")
             empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
             empty.setMinimumHeight(170)
             self.list_layout.addWidget(empty)
-            self.count_label.setText("۰ مورد")
+            self.count_label.setText(t("count_zero"))
             return
 
         for clip in clips:
@@ -427,16 +566,15 @@ class MainWindow(QMainWindow):
             self.list_layout.addWidget(card)
 
         if has_more:
-            more_button = QPushButton("نمایش موارد قدیمی‌تر")
-            more_button.setToolTip("بارگذاری دستهٔ بعدی از تاریخچه")
+            more_button = QPushButton(t("load_more"))
+            more_button.setToolTip(t("load_more_tip"))
             more_button.clicked.connect(self._load_more)
             self.list_layout.addWidget(more_button)
         self.list_layout.addStretch(1)
 
         shown = len(clips)
-        self.count_label.setText(
-            f"نمایش {shown} مورد" + (" · موارد بیشتری موجود است" if has_more else "")
-        )
+        shown_text = t("count_shown", count=format_number(shown))
+        self.count_label.setText(shown_text + (t("count_more") if has_more else ""))
 
     def _clip_for_display(self, clip: Clip) -> Clip | None:
         if clip.kind != "image" or clip.thumbnail:
@@ -521,7 +659,7 @@ class MainWindow(QMainWindow):
                 image = QImage.fromData(clip.image_data)
                 if image.isNull():
                     self._clear_owned_clipboard()
-                    self._set_status("این تصویر قابل بازیابی نیست.")
+                    self._set_status(t("status_image_unrestorable"))
                     return
                 self.clipboard.setImage(image)
             mime = self.clipboard.mimeData()
@@ -531,15 +669,15 @@ class MainWindow(QMainWindow):
                     self._mark_owned_clipboard(actual)
         finally:
             self._writing_clipboard = False
-        self._set_status("مورد به کلیپ‌بورد کپی شد.", "success")
+        self._set_status(t("status_copied"), "success")
 
     def _toggle_pin(self, clip_id: int) -> None:
         pinned = self.store.toggle_pin(clip_id)
         if pinned is not None:
             if pinned:
-                self._set_status("به نشان‌شده‌ها اضافه شد.", "pin")
+                self._set_status(t("status_pinned"), "pin")
             else:
-                self._set_status("از نشان‌شده‌ها برداشته شد.", "unpin")
+                self._set_status(t("status_unpinned"), "unpin")
             self.refresh()
 
     def _delete_clip(self, clip_id: int) -> None:
@@ -547,18 +685,18 @@ class MainWindow(QMainWindow):
         if clip is None:
             return
         if not self._confirm_delete():
-            self._set_status("حذف انجام نشد.", "info")
+            self._set_status(t("status_delete_cancelled"), "info")
             return
         if self.store.delete(clip_id):
             if self.selected_id == clip_id:
                 self.selected_id = None
-            self._set_status("مورد از تاریخچه حذف شد.", "delete")
+            self._set_status(t("status_deleted"), "delete")
             self.refresh()
 
     def _confirm_delete(self) -> bool:
         return ask_app_confirmation(
             self,
-            "این مورد از فهرست کلیپ‌ها حذف شود؟ این کار قابل بازگشت نیست.",
+            t("confirm_delete"),
         )
 
     def _delete_selected_shortcut(self) -> None:
@@ -570,16 +708,16 @@ class MainWindow(QMainWindow):
     def _confirm_clear(self) -> None:
         counts = self.store.counts()
         if not counts["total"]:
-            self._set_status("تاریخچه از قبل خالی است.")
+            self._set_status(t("status_history_empty"))
             return
         confirmed = ask_app_confirmation(
             self,
-            f"هر {counts['total']} مورد، از جمله موارد نشان‌شده، برای همیشه حذف شود؟",
+            t("confirm_clear", count=format_number(counts["total"])),
         )
         if confirmed:
             self.store.clear()
             self.selected_id = None
-            self._set_status("تاریخچه پاک شد.", "delete")
+            self._set_status(t("status_history_cleared"), "delete")
             self.refresh()
 
     def _toggle_theme(self) -> None:
@@ -587,15 +725,15 @@ class MainWindow(QMainWindow):
         self.settings.setValue("theme", self.theme)
         app = QApplication.instance()
         if isinstance(app, QApplication):
-            app.setStyleSheet(stylesheet_for(self.theme))
+            app.setStyleSheet(stylesheet_for(self.theme, self.language))
         self._update_theme_button()
-        self._set_status("تم روشن فعال شد." if self.theme == "light" else "تم تیره فعال شد.")
+        self._set_status(t("status_theme_light") if self.theme == "light" else t("status_theme_dark"))
 
     def _update_theme_button(self) -> None:
         if not hasattr(self, "theme_button"):
             return
         self.theme_button.setText(
-            "☀   تغییر به حالت روشن" if self.theme == "dark" else "☾   تغییر به حالت تیره"
+            t("theme_to_light") if self.theme == "dark" else t("theme_to_dark")
         )
         self.theme_button.setAccessibleName(self.theme_button.text())
 
@@ -608,13 +746,11 @@ class MainWindow(QMainWindow):
             self.autostart_button.setChecked(autostart_enabled())
             self.autostart_button.blockSignals(False)
             self._update_autostart_button()
-            self._set_status("تغییر شروع خودکار انجام نشد.")
+            self._set_status(t("status_autostart_failed"))
             return
         self._update_autostart_button()
         self._set_status(
-            "شروع خودکار با ورود به سیستم فعال شد."
-            if enabled
-            else "شروع خودکار خاموش شد."
+            t("status_autostart_on") if enabled else t("status_autostart_off")
         )
 
     def _update_autostart_button(self) -> None:
@@ -622,7 +758,7 @@ class MainWindow(QMainWindow):
             return
         enabled = self.autostart_button.isChecked()
         self.autostart_button.setText(
-            "●   شروع با ورود به سیستم" if enabled else "○   شروع با ورود به سیستم"
+            f"{'●' if enabled else '○'}   {t('autostart')}"
         )
         self.autostart_button.setAccessibleName(self.autostart_button.text())
 
@@ -633,9 +769,7 @@ class MainWindow(QMainWindow):
         if self.tray_private_action is not None:
             self.tray_private_action.setChecked(enabled)
         self._set_status(
-            "حالت خصوصی روشن است؛ کلیپ‌های جدید ثبت نمی‌شوند."
-            if enabled
-            else "ثبت تاریخچهٔ کلیپ‌بورد از سر گرفته شد."
+            t("status_private_on") if enabled else t("status_private_off")
         )
 
     def _update_privacy_ui(self) -> None:
@@ -644,13 +778,11 @@ class MainWindow(QMainWindow):
         self.privacy_button.blockSignals(True)
         self.privacy_button.setChecked(self.private_mode)
         self.privacy_button.setText(
-            "⏸   توقف ثبت کلیپ‌ها" if not self.private_mode else "●   حالت خصوصی روشن"
+            t("privacy_pause") if not self.private_mode else t("privacy_on")
         )
         self.privacy_button.blockSignals(False)
         self.privacy_hint.setText(
-            "محتوای جدید ذخیره نمی‌شود؛ تاریخچهٔ قبلی دست‌نخورده می‌ماند."
-            if self.private_mode
-            else "برای مکث موقت در ثبت کلیپ‌بورد روشنش کن."
+            t("privacy_hint_on") if self.private_mode else t("privacy_hint_off")
         )
 
     @staticmethod
@@ -703,13 +835,13 @@ class MainWindow(QMainWindow):
                 image = self._extract_clipboard_image(mime, self.clipboard.image())
                 if image is not None:
                     if image.width() * image.height() > MAX_IMAGE_PIXELS:
-                        self._set_status("این تصویر خیلی بزرگ است و برای ایمنی ذخیره نشد.")
+                        self._set_status(t("status_image_too_large"))
                         return
                     image_data = encode_png(image)
                     if not image_data:
                         raise ValueError("Could not encode the clipboard image")
                     if len(image_data) > MAX_IMAGE_BYTES:
-                        self._set_status("حجم تصویر از حد مجاز بیشتر است و ذخیره نشد.")
+                        self._set_status(t("status_image_too_big_bytes"))
                         return
                     self.store.add_image(image_data, encode_thumbnail(image))
                 elif mime.hasText():
@@ -717,17 +849,17 @@ class MainWindow(QMainWindow):
                     if not text or not text.strip():
                         return
                     if len(text) > MAX_TEXT_CHARS:
-                        self._set_status("این متن خیلی بلند است و برای ایمنی ذخیره نشد.")
+                        self._set_status(t("status_text_too_long"))
                         return
                     self.store.add_text(text)
                 else:
                     return
         except Exception:
             LOGGER.exception("Could not store clipboard content")
-            self._set_status("ذخیرهٔ این کلیپ انجام نشد؛ جزئیات در گزارش برنامه ثبت شد.")
+            self._set_status(t("status_store_failed"))
             return
 
-        self._set_status("کلیپ جدید ذخیره شد.")
+        self._set_status(t("status_saved"))
         self.list_refresh_timer.start()
 
     def _current_clipboard_fingerprint(self, mime: QMimeData) -> str | None:
@@ -825,6 +957,11 @@ class MainWindow(QMainWindow):
             self.tray_icon.hide()
         self.close()
         QApplication.quit()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._lock_flag_sizes()
+        QTimer.singleShot(0, self, self._lock_flag_sizes)
 
     def closeEvent(self, event) -> None:
         if self._tray_available and not self._allow_close:

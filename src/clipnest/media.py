@@ -3,8 +3,17 @@ from __future__ import annotations
 import logging
 from typing import Callable, cast
 
-from PySide6.QtCore import QBuffer, QIODevice, Qt
-from PySide6.QtGui import QColor, QFontDatabase, QIcon, QImage, QPainter, QPen, QPixmap
+from PySide6.QtCore import QBuffer, QIODevice, QRectF, Qt
+from PySide6.QtGui import (
+    QColor,
+    QFontDatabase,
+    QIcon,
+    QImage,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+)
 
 from clipnest.paths import asset_path
 
@@ -68,6 +77,47 @@ def create_app_icon() -> QIcon:
     painter.drawRoundedRect(21, 31, 26, 18, 7, 7)
     painter.end()
     return QIcon(pixmap)
+
+
+def flag_icon(language: str, width: int = 22, height: int = 15) -> QIcon:
+    pixmap = QPixmap(width, height)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    clip = QPainterPath()
+    clip.addRoundedRect(QRectF(0.5, 0.5, width - 1, height - 1), 3.5, 3.5)
+    painter.setClipPath(clip)
+    if language == "fa":
+        _draw_iran_flag(painter, width, height)
+    else:
+        _draw_england_flag(painter, width, height)
+    painter.setClipping(False)
+    painter.setPen(QPen(QColor("#00000055"), 1))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawRoundedRect(QRectF(0.5, 0.5, width - 1, height - 1), 3.5, 3.5)
+    painter.end()
+    return QIcon(pixmap)
+
+
+def _draw_iran_flag(painter: QPainter, width: int, height: int) -> None:
+    band = height / 3
+    painter.fillRect(0, 0, width, int(band) + 1, QColor("#239f40"))
+    painter.fillRect(0, int(band), width, int(band) + 1, QColor("#ffffff"))
+    painter.fillRect(0, int(band * 2), width, height, QColor("#da0000"))
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor("#da0000"))
+    emblem = min(width, height) * 0.22
+    painter.drawEllipse(QRectF((width - emblem) / 2, (height - emblem) / 2, emblem, emblem))
+
+
+def _draw_england_flag(painter: QPainter, width: int, height: int) -> None:
+    painter.fillRect(0, 0, width, height, QColor("#ffffff"))
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor("#cf142b"))
+    cross_w = max(3.0, width * 0.18)
+    cross_h = max(3.0, height * 0.22)
+    painter.drawRect(QRectF((width - cross_w) / 2, 0, cross_w, height))
+    painter.drawRect(QRectF(0, (height - cross_h) / 2, width, cross_h))
 
 
 def menu_icon(kind: str) -> QIcon:
